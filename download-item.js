@@ -15,7 +15,7 @@ function button(className, text, title, onClick) {
   return btn;
 }
 
-function createDownloadItem(dl, { onEdit, onCancel, onRemove }) {
+function createDownloadItem(dl, { onPriority, onEdit, onCancel, onRemove }) {
   const item = el('div', 'download-item');
   item.dataset.id = dl.id;
 
@@ -23,6 +23,7 @@ function createDownloadItem(dl, { onEdit, onCancel, onRemove }) {
   header.append(
     el('span', 'download-name'),
     el('span', 'download-status'),
+    button('btn btn-sm btn-priority', '⚡', '', () => onPriority(dl.id)),
     button('btn btn-sm btn-edit', '✎', 'Edit metadata', () => onEdit(dl.id)),
     button('btn btn-sm btn-danger', 'Cancel', 'Cancel download', () => onCancel(dl.id)),
     button('btn btn-sm btn-remove', '✕', 'Remove', () => onRemove(dl.id)),
@@ -50,6 +51,11 @@ function updateDownloadItem(item, dl) {
   status.className = `download-status status-${dl.status}`;
   status.textContent = dl.status;
 
+  const priority = q('.btn-priority');
+  priority.hidden = TERMINAL_STATUSES.includes(dl.status);
+  priority.classList.toggle('active', Boolean(dl.priority));
+  priority.title = dl.priority ? 'Remove priority' : 'Download now, before the others';
+
   q('.btn-edit').hidden = dl.status === 'completed';
   q('.btn-danger').hidden = !CANCELLABLE_STATUSES.includes(dl.status);
   q('.btn-remove').hidden = !TERMINAL_STATUSES.includes(dl.status);
@@ -59,9 +65,11 @@ function updateDownloadItem(item, dl) {
   updateMetadataTags(q('.download-metadata'), dl.metadata);
 }
 
+const hasPartial = (dl) => WAITING_STATUSES.includes(dl.status) && dl.progress > 0;
+
 function progressFillClass(dl) {
   if (dl.status === 'completed') return 'completed';
-  if (dl.status === 'suspended') return 'suspended';
+  if (dl.status === 'suspended' || hasPartial(dl)) return 'suspended';
   if (dl.status === 'extracting') return dl.progress == null ? 'indeterminate extracting' : 'extracting';
   if (dl.status === 'downloading') return 'downloading';
   return 'indeterminate downloading';
@@ -72,7 +80,7 @@ function updateProgress(bar, dl) {
   if (bar.hidden) return;
   const fill = bar.firstElementChild;
   fill.className = `progress-fill ${progressFillClass(dl)}`;
-  const sized = ['downloading', 'extracting'].includes(dl.status) && dl.progress != null;
+  const sized = hasPartial(dl) || (['downloading', 'extracting'].includes(dl.status) && dl.progress != null);
   fill.style.width = sized ? `${(dl.progress ?? 0) * 100}%` : '';
 }
 
@@ -89,6 +97,13 @@ function updateDetails(details, dl) {
   details.hidden = !pct.textContent && !speed.textContent && !eta.textContent;
 }
 
+function waitingLabel(dl) {
+  const reason = dl.paused ? 'Paused' : dl.status === 'suspended' ? 'Waiting for download slot' : '';
+  return [hasPartial(dl) && `${Math.round(dl.progress * 100)}%`, reason, reason && dl.size && formatSize(dl.size)]
+    .filter(Boolean)
+    .join(' — ');
+}
+
 function detailLabel(dl) {
   switch (dl.status) {
     case 'downloading':
@@ -96,7 +111,9 @@ function detailLabel(dl) {
     case 'extracting':
       return dl.progress != null ? `Extracting ${Math.round(dl.progress * 100)}%` : 'Extracting...';
     case 'suspended':
-      return `Waiting for download slot${dl.size ? ` — ${formatSize(dl.size)}` : ''}`;
+    case 'queued':
+    case 'resolving':
+      return waitingLabel(dl);
     case 'failed':
       return dl.error ?? '';
     default:

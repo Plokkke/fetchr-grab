@@ -191,7 +191,7 @@ h2 {
 
 .progress-fill.downloading { background: #4caf50; }
 .progress-fill.extracting { background: #ff9800; }
-.progress-fill.suspended { background: #ffc857; width: 100% !important; opacity: 0.4; }
+.progress-fill.suspended { background: #ffc857; width: 0; }
 .progress-fill.completed { background: #66bb6a; width: 100% !important; }
 
 .progress-fill.indeterminate {
@@ -247,6 +247,9 @@ h2 {
 .btn-private:hover { background: #7b1fa2; }
 .btn-danger { background: #ef5350; color: #fff; }
 .btn-danger:hover { background: #e53935; }
+.btn-priority { background: transparent; border: 1px solid #333; filter: grayscale(1); opacity: 0.6; }
+.btn-priority:hover { opacity: 1; }
+.btn-priority.active { background: #3a2e1a; border-color: #ffc857; filter: none; opacity: 1; }
 .btn-remove { background: transparent; color: #666; border: 1px solid #333; }
 .btn-remove:hover { color: #ef5350; border-color: #ef5350; }
 
