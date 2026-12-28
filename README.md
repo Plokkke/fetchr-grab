@@ -8,6 +8,7 @@ Chrome extension (Manifest V3) that spots file-host links on the page you are br
 - **Resolves them** — each detected link is resolved through `GET /downloads/resolve` so the popup shows the real file name and size before downloading.
 - **Sends them to Fetchr** — per link *Download* or *🫥 Private*, *Download all*, or paste a URL by hand.
 - **Tracks downloads** — status, progress, speed and ETA for everything Fetchr knows, with *Cancel*, *Remove*, *Clear completed*.
+- **Sets a priority** — ⚡ on a download makes Fetchr start it at once, in place of a running one that has no priority.
 - **Shows progress on the toolbar icon** — a bar on top for the average completion (queued items included), a badge with the number of active downloads, orange while something is extracting. Exact percentage in the tooltip.
 - **Edits metadata** — key/value editor on a pending link or a running download (`download::update`).
 

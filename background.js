@@ -18,6 +18,7 @@ const TOPICS = {
   Remove: 'download::remove',
   Clear: 'download::clear',
   Update: 'download::update',
+  Prioritize: 'download::prioritize',
   Registered: 'download::registered',
   Progress: 'download::progress',
   Suspended: 'download::suspended',
@@ -380,6 +381,14 @@ chrome.runtime.onConnect.addListener((port) => {
 
 // --- Message handlers ---
 
+async function editDownload(topic, payload) {
+  const ack = await wsRequest(topic, payload);
+  if (!ack.ok) return { error: ack.error };
+  state.downloads.set(ack.data.id, ack.data);
+  downloadsChanged();
+  return { success: true };
+}
+
 const handlers = {
   GET_STATE: () => ({ downloads: Object.fromEntries(state.downloads), connected: isWsConnected() }),
   GET_PLUGINS: () => getPlugins(),
@@ -400,13 +409,8 @@ const handlers = {
     downloadsChanged();
     return ack.data;
   },
-  UPDATE_METADATA: async ({ id, metadata }) => {
-    const ack = await wsRequest(TOPICS.Update, { id, metadata });
-    if (!ack.ok) return { error: ack.error };
-    state.downloads.set(ack.data.id, ack.data);
-    downloadsChanged();
-    return { success: true };
-  },
+  UPDATE_METADATA: ({ id, metadata }) => editDownload(TOPICS.Update, { id, metadata }),
+  PRIORITIZE: ({ id, priority }) => editDownload(TOPICS.Prioritize, { id, priority }),
   CANCEL: async ({ id }) => {
     state.downloads.delete(id);
     downloadsChanged();

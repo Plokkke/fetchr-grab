@@ -241,7 +241,16 @@ const downloadHandlers = {
   onCancel: (id) => forgetDownload('CANCEL', id),
   onRemove: (id) => forgetDownload('REMOVE', id),
   onEdit: (id) => toggleMetadataEditor(id),
+  onPriority: (id) => togglePriority(id),
 };
+
+async function togglePriority(id) {
+  const btn = downloadItemNode(id).querySelector('.btn-priority');
+  btn.disabled = true;
+  const result = await chrome.runtime.sendMessage({ type: 'PRIORITIZE', id, priority: !downloadsState[id]?.priority });
+  btn.disabled = false;
+  if (result?.error) btn.title = result.error;
+}
 
 function forgetDownload(type, id) {
   chrome.runtime.sendMessage({ type, id });
