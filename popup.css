@@ -139,6 +139,9 @@ h2 {
 }
 
 /* Download items */
+#downloads { display: flex; flex-direction: column; }
+#downloads > * { flex-shrink: 0; }
+
 .download-item {
   padding: 8px 0;
   border-bottom: 1px solid #222;
