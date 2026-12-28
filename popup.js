@@ -214,7 +214,7 @@ function handleWsEvent(topic, data) {
 }
 
 function renderDownloads() {
-  const entries = Object.values(downloadsState);
+  const entries = Object.values(downloadsState).sort(compareDownloads);
   if (entries.length === 0) {
     downloadsEl.innerHTML = '<p class="empty">No downloads</p>';
     clearCompletedBtn.style.display = 'none';
@@ -229,10 +229,12 @@ function renderDownloads() {
   for (const node of [...downloadsEl.querySelectorAll('.download-item')]) {
     if (!ids.has(node.dataset.id)) node.remove();
   }
-  for (const dl of entries) {
+  entries.forEach((dl, index) => {
     const existing = downloadItemNode(dl.id);
-    existing ? updateDownloadItem(existing, dl) : downloadsEl.appendChild(createDownloadItem(dl, downloadHandlers));
-  }
+    if (existing) updateDownloadItem(existing, dl);
+    const node = existing ?? downloadsEl.appendChild(createDownloadItem(dl, downloadHandlers));
+    node.style.order = index; // moving the node itself would drop the focus of an open editor
+  });
 }
 
 const downloadItemNode = (id) => downloadsEl.querySelector(`.download-item[data-id="${cssEscape(id)}"]`);
