@@ -1,10 +1,6 @@
 // One DOM node per download, created once and patched in place on every event.
 // Nothing is ever detached, so an open metadata editor (and its focus) survives updates.
 
-const ACTIVE_STATUSES = ['downloading', 'extracting', 'resolving', 'queued', 'suspended'];
-const CANCELLABLE_STATUSES = ['downloading', 'queued', 'resolving', 'suspended'];
-const TERMINAL_STATUSES = ['completed', 'failed'];
-
 function el(tag, className, text = '') {
   const node = document.createElement(tag);
   node.className = className;

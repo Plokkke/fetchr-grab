@@ -1,13 +1,16 @@
-importScripts('lib/metadata.js', 'lib/worker-state.js');
+importScripts('lib/metadata.js', 'lib/download-status.js', 'lib/worker-state.js', 'lib/action-icon.js');
 
-// Connection policy: Fetchr is only contacted while a popup is open or a request is pending.
-// Idle browser = no socket. State survives worker restarts through lib/worker-state.js.
+// Connection policy: the socket is open while a popup is open, a request is pending or a
+// download is active. Otherwise a one-minute alarm polls the list over HTTP, which also
+// catches downloads started elsewhere. State survives worker restarts through lib/worker-state.js.
 
 const RESOLVE_ERROR_TTL_MS = 30_000;
 const ACK_TIMEOUT_MS = 10_000;
 const CONNECT_WAIT_MS = 5_000;
 const RECONNECT_DELAY_MS = 5_000;
 const POPUP_PORT = 'popup';
+const POLL_ALARM = 'poll-downloads';
+const POLL_PERIOD_MIN = 1;
 
 const TOPICS = {
   Register: 'download::register',
@@ -18,6 +21,7 @@ const TOPICS = {
   Registered: 'download::registered',
   Progress: 'download::progress',
   Suspended: 'download::suspended',
+  Resumed: 'download::resumed',
   Completed: 'download::completed',
   Failed: 'download::failed',
   Canceled: 'download::canceled',
@@ -34,6 +38,7 @@ const EVENT_SUBSCRIPTIONS = [
   TOPICS.Registered,
   TOPICS.Progress,
   TOPICS.Suspended,
+  TOPICS.Resumed,
   TOPICS.Completed,
   TOPICS.Failed,
   TOPICS.Canceled,
@@ -54,15 +59,25 @@ async function getConfig() {
   return apiUrl && apiKey ? { apiUrl, apiKey } : null;
 }
 
+async function apiGet(path) {
+  const config = await getConfig();
+  if (!config) throw new Error('No API config');
+  const response = await fetch(`${config.apiUrl}${path}`, { headers: { 'x-api-key': config.apiKey } });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
 // --- WebSocket lifecycle ---
 
 const isWsConnected = () => ws?.readyState === WebSocket.OPEN;
-const connectionWanted = () => popupPorts.size > 0 || pendingRequests.size > 0 || pluginsWaiters.length > 0;
+const isWsOpening = () => isWsConnected() || ws?.readyState === WebSocket.CONNECTING;
+const clientWaiting = () => popupPorts.size > 0 || pendingRequests.size > 0 || pluginsWaiters.length > 0;
+const connectionWanted = () => clientWaiting() || [...state.downloads.values()].some(isActive);
 
 async function connect() {
-  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  if (isWsOpening()) return;
   const config = await getConfig();
-  if (!config) return;
+  if (!config || isWsOpening()) return;
 
   // Chrome WebSocket doesn't support custom headers; the server accepts `?apiKey=…` too.
   const base = config.apiUrl.replace(/^http/, 'ws');
@@ -83,7 +98,7 @@ async function connect() {
   socket.onclose = () => {
     if (ws !== socket) return;
     ws = null;
-    if (!connectionWanted()) return;
+    if (!clientWaiting()) return; // the poll alarm reopens it if downloads are still active
     console.log('[Fetchr Grab] WebSocket disconnected, retrying in 5s');
     clearTimeout(reconnectTimer);
     reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
@@ -153,10 +168,7 @@ function handleWsMessage({ topic, payload }) {
   if (topic === TOPICS.Ack) return settleAck(payload);
 
   if (topic === TOPICS.List) {
-    state.downloads = new Map(payload.map((dl) => [dl.id, dl]));
-    schedulePersist();
-    broadcastToPopup('WS_LIST', { downloads: Object.fromEntries(state.downloads) });
-    return;
+    return applyDownloadList(payload);
   }
 
   if (topic === TOPICS.Plugins) {
@@ -174,16 +186,56 @@ function handleWsMessage({ topic, payload }) {
     state.downloads.delete(payload.id);
   } else {
     const prev = state.downloads.get(payload.id);
+    // Fetchr throttles progress: the last one can land after the download has ended.
+    if (topic === TOPICS.Progress && TERMINAL_STATUSES.includes(prev?.status)) return;
     if (prev) {
       const patch = { ...prev, ...payload };
       if (topic === TOPICS.Completed) patch.status = 'completed';
       if (topic === TOPICS.Failed) patch.status = 'failed';
+      if (topic === TOPICS.Resumed) patch.paused = false;
       state.downloads.set(payload.id, patch);
     }
   }
-  schedulePersist();
+  downloadsChanged();
   broadcastToPopup('WS_EVENT', { topic, data: payload });
 }
+
+function applyDownloadList(downloads) {
+  state.downloads = new Map(downloads.map((dl) => [dl.id, dl]));
+  downloadsChanged();
+  broadcastToPopup('WS_LIST', { downloads: Object.fromEntries(state.downloads) });
+}
+
+function downloadsChanged() {
+  void refreshActionIcon();
+  schedulePersist();
+  if (connectionWanted()) void connect();
+  else disconnectIfIdle();
+}
+
+// --- Background polling ---
+
+async function pollDownloads() {
+  await ready;
+  try {
+    applyDownloadList(await apiGet('/downloads'));
+  } catch (e) {
+    console.warn('[Fetchr Grab] Poll failed', e);
+  }
+}
+
+async function ensurePollAlarm() {
+  if (await chrome.alarms.get(POLL_ALARM)) return;
+  await chrome.alarms.create(POLL_ALARM, { periodInMinutes: POLL_PERIOD_MIN });
+}
+
+chrome.alarms.onAlarm.addListener(({ name }) => {
+  if (name === POLL_ALARM) void pollDownloads();
+});
+chrome.runtime.onStartup.addListener(pollDownloads);
+chrome.runtime.onInstalled.addListener(pollDownloads);
+void ensurePollAlarm();
+void ready.then(refreshActionIcon);
 
 function broadcastToPopup(type, extra) {
   chrome.runtime.sendMessage({ type, ...extra }).catch(() => {});
@@ -257,13 +309,7 @@ async function resolveLink(url) {
   if (cached && (!('error' in cached) || cached.expiresAt > Date.now())) return;
   resolvingInFlight.add(url);
   try {
-    const config = await getConfig();
-    if (!config) return cacheResolveError(url, 'No API config');
-    const response = await fetch(`${config.apiUrl}/downloads/resolve?url=${encodeURIComponent(url)}`, {
-      headers: { 'x-api-key': config.apiKey },
-    });
-    if (!response.ok) return cacheResolveError(url, `HTTP ${response.status}`);
-    const info = await response.json();
+    const info = await apiGet(`/downloads/resolve?url=${encodeURIComponent(url)}`);
     state.resolvedByUrl.set(url, { fileName: info.fileName, size: info.size });
   } catch (e) {
     cacheResolveError(url, e.message ?? 'resolve failed');
@@ -351,33 +397,33 @@ const handlers = {
     const ack = await wsRequest(TOPICS.Register, payload);
     if (!ack.ok) return { error: ack.error };
     state.downloads.set(ack.data.id, ack.data);
-    schedulePersist();
+    downloadsChanged();
     return ack.data;
   },
   UPDATE_METADATA: async ({ id, metadata }) => {
     const ack = await wsRequest(TOPICS.Update, { id, metadata });
     if (!ack.ok) return { error: ack.error };
     state.downloads.set(ack.data.id, ack.data);
-    schedulePersist();
+    downloadsChanged();
     return { success: true };
   },
   CANCEL: async ({ id }) => {
     state.downloads.delete(id);
-    schedulePersist();
+    downloadsChanged();
     const ack = await wsRequest(TOPICS.Cancel, { id });
     return ack.ok ? { success: true } : { error: ack.error };
   },
   REMOVE: async ({ id }) => {
     state.downloads.delete(id);
-    schedulePersist();
+    downloadsChanged();
     const ack = await wsRequest(TOPICS.Remove, { id });
     return ack.ok ? { success: true } : { error: ack.error };
   },
   CLEAR_COMPLETED: async () => {
     for (const [id, dl] of state.downloads) {
-      if (['completed', 'failed'].includes(dl.status)) state.downloads.delete(id);
+      if (TERMINAL_STATUSES.includes(dl.status)) state.downloads.delete(id);
     }
-    schedulePersist();
+    downloadsChanged();
     const ack = await wsRequest(TOPICS.Clear, {});
     return ack.ok ? { success: true } : { error: ack.error };
   },
@@ -396,5 +442,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'sync') return;
   ws?.close();
   ws = null;
-  if (connectionWanted()) void connect();
+  if (clientWaiting()) void connect();
+  void pollDownloads();
 });
