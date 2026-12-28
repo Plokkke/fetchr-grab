@@ -8,6 +8,7 @@ Chrome extension (Manifest V3) that spots file-host links on the page you are br
 - **Resolves them** — each detected link is resolved through `GET /downloads/resolve` so the popup shows the real file name and size before downloading.
 - **Sends them to Fetchr** — per link *Download* or *🫥 Private*, *Download all*, or paste a URL by hand.
 - **Tracks downloads** — status, progress, speed and ETA for everything Fetchr knows, with *Cancel*, *Remove*, *Clear completed*.
+- **Shows progress on the toolbar icon** — a bar on top for the average completion (queued items included), a badge with the number of active downloads, orange while something is extracting. Exact percentage in the tooltip.
 - **Edits metadata** — key/value editor on a pending link or a running download (`download::update`).
 
 ## CRN-Flix handshake
@@ -42,9 +43,11 @@ After pulling changes, hit *Reload* on the extension card; the worker re-injects
 | `lib/links.js` | URL filtering, normalisation, dedup (shared by content script and popup) |
 | `lib/metadata.js` | CRN-Flix param extraction |
 | `lib/worker-state.js` | Worker state mirrored to `chrome.storage` |
+| `lib/action-icon.js` | Toolbar icon: progress bar, badge, tooltip |
+| `lib/download-status.js` | Status groups shared by worker and popup |
 | `lib/format.js` | Size / speed / ETA formatting |
 
-**No idle connection.** The worker opens the Fetchr socket only while a popup is open (a `popup` port) or a request is waiting for its `ack`, and closes it otherwise. Chrome kills idle MV3 workers after ~30 s, so downloads, detected links and resolutions are mirrored to `chrome.storage.session` and the plugin list to `chrome.storage.local`. Don't add a keep-alive or a background reconnect loop.
+**No idle connection.** The worker opens the Fetchr socket only while a popup is open (a `popup` port), a request is waiting for its `ack` or a download is active (manual pauses excluded), and closes it otherwise. A one-minute `chrome.alarms` poll of `GET /downloads` picks up downloads started elsewhere and reopens a socket lost mid-download. Chrome kills idle MV3 workers after ~30 s, so downloads, detected links and resolutions are mirrored to `chrome.storage.session` and the plugin list to `chrome.storage.local`. Don't add a keep-alive or a background reconnect loop.
 
 The socket authenticates with `?apiKey=` since browsers cannot set headers on a WebSocket upgrade; HTTP calls use the `x-api-key` header.
 

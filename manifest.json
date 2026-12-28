@@ -4,6 +4,7 @@
   "version": "2.4",
   "description": "Detect download links and send them to Fetchr",
   "permissions": [
+    "alarms",
     "storage",
     "scripting",
     "activeTab",
