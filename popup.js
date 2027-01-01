@@ -244,15 +244,22 @@ const downloadHandlers = {
   onRemove: (id) => forgetDownload('REMOVE', id),
   onEdit: (id) => toggleMetadataEditor(id),
   onPriority: (id) => togglePriority(id),
+  onRetry: (id) => retryDownload(id),
 };
 
-async function togglePriority(id) {
-  const btn = downloadItemNode(id).querySelector('.btn-priority');
+// A refusal is told on the button itself.
+async function sendFromButton(id, selector, message) {
+  const btn = downloadItemNode(id).querySelector(selector);
   btn.disabled = true;
-  const result = await chrome.runtime.sendMessage({ type: 'PRIORITIZE', id, priority: !downloadsState[id]?.priority });
+  const result = await chrome.runtime.sendMessage({ ...message, id });
   btn.disabled = false;
   if (result?.error) btn.title = result.error;
 }
+
+const togglePriority = (id) =>
+  sendFromButton(id, '.btn-priority', { type: 'PRIORITIZE', priority: !downloadsState[id]?.priority });
+
+const retryDownload = (id) => sendFromButton(id, '.btn-retry', { type: 'RETRY' });
 
 function forgetDownload(type, id) {
   chrome.runtime.sendMessage({ type, id });

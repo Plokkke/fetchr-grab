@@ -15,7 +15,7 @@ function button(className, text, title, onClick) {
   return btn;
 }
 
-function createDownloadItem(dl, { onPriority, onEdit, onCancel, onRemove }) {
+function createDownloadItem(dl, { onPriority, onRetry, onEdit, onCancel, onRemove }) {
   const item = el('div', 'download-item');
   item.dataset.id = dl.id;
 
@@ -24,6 +24,7 @@ function createDownloadItem(dl, { onPriority, onEdit, onCancel, onRemove }) {
     el('span', 'download-name'),
     el('span', 'download-status'),
     button('btn btn-sm btn-priority', '⚡', '', () => onPriority(dl.id)),
+    button('btn btn-sm btn-retry', '↻', 'Retry now', () => onRetry(dl.id)),
     button('btn btn-sm btn-edit', '✎', 'Edit metadata', () => onEdit(dl.id)),
     button('btn btn-sm btn-danger', 'Cancel', 'Cancel download', () => onCancel(dl.id)),
     button('btn btn-sm btn-remove', '✕', 'Remove', () => onRemove(dl.id)),
@@ -56,6 +57,7 @@ function updateDownloadItem(item, dl) {
   priority.classList.toggle('active', Boolean(dl.priority));
   priority.title = dl.priority ? 'Remove priority' : 'Download now, before the others';
 
+  q('.btn-retry').hidden = dl.status !== 'failed' && !dl.retryAt;
   q('.btn-edit').hidden = dl.status === 'completed';
   q('.btn-danger').hidden = !CANCELLABLE_STATUSES.includes(dl.status);
   q('.btn-remove').hidden = !TERMINAL_STATUSES.includes(dl.status);
@@ -92,13 +94,20 @@ function updateDetails(details, dl) {
   pct.textContent = detailLabel(dl);
   speed.textContent = downloading && dl.speed ? formatSpeed(dl.speed) : '';
   eta.textContent = downloading && dl.eta ? `ETA ${formatEta(dl.eta)}` : '';
+  pct.title = dl.error ?? '';
   if (dl.status === 'failed') pct.classList.add('download-error');
 
   details.hidden = !pct.textContent && !speed.textContent && !eta.textContent;
 }
 
+function waitingReason(dl) {
+  if (dl.paused) return 'Paused';
+  if (dl.retryAt) return `Interrupted, retry at ${new Date(dl.retryAt).toLocaleTimeString()}`;
+  return dl.status === 'suspended' ? 'Waiting for download slot' : '';
+}
+
 function waitingLabel(dl) {
-  const reason = dl.paused ? 'Paused' : dl.status === 'suspended' ? 'Waiting for download slot' : '';
+  const reason = waitingReason(dl);
   return [hasPartial(dl) && `${Math.round(dl.progress * 100)}%`, reason, reason && dl.size && formatSize(dl.size)]
     .filter(Boolean)
     .join(' — ');
