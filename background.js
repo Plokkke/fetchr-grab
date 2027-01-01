@@ -19,6 +19,7 @@ const TOPICS = {
   Clear: 'download::clear',
   Update: 'download::update',
   Prioritize: 'download::prioritize',
+  Retry: 'download::retry',
   Registered: 'download::registered',
   Progress: 'download::progress',
   Suspended: 'download::suspended',
@@ -411,6 +412,7 @@ const handlers = {
   },
   UPDATE_METADATA: ({ id, metadata }) => editDownload(TOPICS.Update, { id, metadata }),
   PRIORITIZE: ({ id, priority }) => editDownload(TOPICS.Prioritize, { id, priority }),
+  RETRY: ({ id }) => editDownload(TOPICS.Retry, { id }),
   CANCEL: async ({ id }) => {
     state.downloads.delete(id);
     downloadsChanged();
